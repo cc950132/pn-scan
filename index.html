@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>掃料號序號：安裝說明</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --ink:#16202b; --sub:#5d6b7a; --line:#d5dbe2; --accent:#0b62c4; --ok:#17794a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#12161b; --card:#1b2129; --ink:#e8edf2; --sub:#9aa7b4; --line:#2f3843; --accent:#6fb1ff; --ok:#5fd09a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif; }
+  main { max-width:620px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:24px; line-height:1.3; margin:8px 0 4px; }
+  h2 { font-size:18px; margin:0 0 8px; }
+  p { margin:0 0 10px; }
+  .sub { color:var(--sub); font-size:14px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:16px; }
+  ol { margin:0; padding-left:22px; } li { margin:6px 0; }
+  code { font:14px ui-monospace,Menlo,Consolas,monospace; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:1px 5px; word-break:break-all; }
+  button { display:block; width:100%; min-height:50px; margin:12px 0 6px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:600 17px inherit; cursor:pointer; }
+  @media (prefers-color-scheme: dark) { button { color:#0c1218; } }
+  button:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+  #done { min-height:22px; color:var(--ok); font-size:14px; font-weight:600; }
+  textarea { width:100%; height:110px; margin-top:6px; padding:8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:12px ui-monospace,Menlo,Consolas,monospace; word-break:break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>掃料號序號</h1>
+  <p class="sub">在表單頁面上拍設備標籤，自動把料號和序號填進欄位。裝一次書籤就能用，適用 Android 手機的 Chrome。</p>
+
+  <section>
+    <h2>安裝（只做一次）</h2>
+    <ol>
+      <li>按下面的按鈕複製書籤程式碼。</li>
+      <li>在 Chrome 點右上角「⋮」，再點星號「☆」把這一頁加入書籤。</li>
+      <li>畫面下方出現「已加入書籤」時，點旁邊的「編輯」。</li>
+      <li>名稱改成 <code>掃料號</code>。</li>
+      <li>網址整段刪掉，貼上剛複製的程式碼，儲存。</li>
+    </ol>
+    <button id="copy" type="button">複製書籤程式碼</button>
+    <div id="done" role="status" aria-live="polite"></div>
+    <p class="sub">存好後再點進去看一次：網址要以 <code>javascript:void</code> 開頭，結尾是 <code>appendChild(s)}()</code>。開頭的 <code>javascript:</code> 不見的話，手動補打回去。</p>
+    <p class="sub">按鈕沒反應時，長按下面的文字全選再複製：</p>
+    <textarea id="code" readonly aria-label="書籤程式碼"></textarea>
+  </section>
+
+  <section>
+    <h2>使用</h2>
+    <ol>
+      <li>用 Chrome 開要填的表單。</li>
+      <li>點網址列，輸入 <code>掃料號</code>，點下面出現的那筆書籤。要點文字，不要點右邊的箭頭。</li>
+      <li>右下角出現浮動視窗，按「拍標籤」或「從相簿選」。</li>
+      <li>料號、序號會填進表單。送出前對一下標籤。</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>讀不到的時候</h2>
+    <ol>
+      <li>靠近一點，讓標籤佔滿畫面，拍正、避開反光再拍一次。</li>
+      <li>設備本體的小標籤讀不到時，改拍外箱上的大標籤。</li>
+      <li>還是讀不到，欄位會留空，請手動輸入。</li>
+    </ol>
+    <p class="sub" style="margin-top:10px">提示寫「從印刷文字認的」時，那一欄請逐字對照標籤，文字辨識可能把 0 和 O 這類字認錯。照片只在手機上處理，不會上傳。</p>
+  </section>
+</main>
+<script>
+(function(){
+  var base = location.origin + location.pathname.replace(/[^/]*$/, '');
+  var code = "javascript:void function(){var d=document,u='" + base + "form.js?'+Date.now(),t=window.trustedTypes;if(t)u=t.createPolicy('pnsn'+Date.now(),{createScriptURL:function(s){return s}}).createScriptURL(u);var s=d.createElement('script');s.src=u;s.onerror=function(){alert('load failed')};d.body.appendChild(s)}()";
+  var ta = document.getElementById('code'), done = document.getElementById('done');
+  ta.value = code;
+  document.getElementById('copy').addEventListener('click', function(){
+    function ok(){ done.textContent = '已複製，接著照步驟 2 加入書籤。'; }
+    function fallback(){ ta.focus(); ta.select(); try { if (document.execCommand('copy')) ok(); else done.textContent = '複製失敗，請長按下面的文字手動複製。'; } catch (e) { done.textContent = '複製失敗，請長按下面的文字手動複製。'; } }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(ok, fallback); else fallback();
+  });
+})();
+</script>
+</body>
+</html>
