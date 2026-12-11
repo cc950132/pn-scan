@@ -41,7 +41,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   function tick(){ return new Promise(function(r){ setTimeout(r, 0); }); }
 
   /* ---------- 條碼內容解析 ---------- */
-  var SEP = /[\u001d\u001e\u0004␝␞␄]+/, NPN = /^3HE\d{5}[A-Z]{2}[A-Z0-9]{0,6}$/, NSN = /^N[SK][0-9A-Z]{8,10}$/;
+  var SEP = /[\u001d\u001e\u0004␝␞␄]+/, NPN = /^(3HE\d{5}[A-Z]{4}\d{2})(\d{2})?$|^(3HE\d{5}[A-Z]{2})$/, NSN = /^(N[SK]|LL)[0-9A-Z]{8,10}$/;
   function put(o, k, v, r){ if (v && (!o[k] || o[k].r < r)) o[k] = { v: v, r: r }; }
   function parse(t, o){
     if (!t) return;
@@ -50,7 +50,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
       return;
     }
     var hit = false;
-    t.toUpperCase().split(/[^A-Z0-9]+/).forEach(function(k){ if (NPN.test(k)){ put(o, '1P', k, 1); hit = true; } else if (NSN.test(k)){ put(o, 'S', k, 1); hit = true; } });
+    t.toUpperCase().split(/[^A-Z0-9]+/).forEach(function(k){ var pm = NPN.exec(k); if (pm){ put(o, '1P', pm[1] || pm[3], 1); hit = true; } else if (NSN.test(k)){ put(o, 'S', k, 1); hit = true; } });
     if (hit) return;
     var m = /^(1P|S)(.+)$/.exec(t.trim()); if (m) put(o, m[1], m[2].trim(), 1);
   }
@@ -61,19 +61,19 @@ function parseText(text, found){
   var T = text.toUpperCase().replace(/[|]/g,'I');
   var add = function(k, v){ if (v){ (found[k] = found[k] || {}); found[k][v] = (found[k][v] || 0) + 1; } };
   var m, re;
-  /* Nokia / Alcatel-Lucent：3HE + 5 碼數字 + 英數；序號 NS / NK 開頭 */
-  re = /3HE([0-9OQDILSBZ]{5})([A-Z]{2}[A-Z0-9]{0,6})(?![A-Z0-9])/g;
-  while ((m = re.exec(T))) add('pn', '3HE' + fixDigits(m[1]) + m[2]);
-  re = /(?:^|[^A-Z0-9])(N[SK])([0-9OQDILSBZ]{2}[0-9A-Z]{6,8})(?![A-Z0-9])/g;
+  /* Nokia / Alcatel-Lucent：3HE + 5 碼數字 + 4 英文 + 2 數字（中間可能有空格）；序號 NS / NK / LL 開頭 */
+  re = /3HE ?([0-9OQDILSBZ]{5}) ?([A-Z]{2}) ?([A-Z]{2}) ?([0-9OQDI]{2})(?![A-Z])/g;
+  while ((m = re.exec(T))) add('pn', '3HE' + fixDigits(m[1]) + m[2] + m[3] + fixDigits(m[4]));
+  re = /(?:^|[^A-Z0-9])(N[SK]|LL)([0-9OQDILSBZ]{2}[0-9A-Z]{6,8})(?![A-Z0-9])/g;
   while ((m = re.exec(T))) add('sn', m[1] + fixDigits(m[2].slice(0,2)) + m[2].slice(2));
   /* Ericsson：KRY 901 431/1、KRC 161 2228/11、RNT 447 37/01、KDU 137 0015/11 */
   re = /(?:^|[^A-Z0-9])([A-Z]{3,4}) ?([0-9O]{3}) ?([0-9O]{2,4}) ?\/ ?([0-9O]{1,3})(?![0-9])/g;
   while ((m = re.exec(T))) add('pn', m[1] + fixDigits(m[2]) + fixDigits(m[3]) + '/' + fixDigits(m[4]));
-  /* Ericsson 序號：(S) 後面，或 2 英文 + 1 數字 + 1 英數 + 6 數字 */
-  re = /\((?:S|5)\) ?([A-Z]{2}[A-Z0-9]{2}[0-9OQDILSBZ]{6})(?![A-Z0-9])/g;
+  /* Ericsson 序號：(S) 後面，或 1 英文 + 1 英數 + 1 數字 + 1 英文 + 6 數字（TD3W483914、E55C372326） */
+  re = /\((?:S|5)\) ?([A-Z][A-Z0-9]{3}[0-9OQDILSBZ]{6})(?![A-Z0-9])/g;
   while ((m = re.exec(T))) add('sn', m[1].slice(0,4) + fixDigits(m[1].slice(4)));
-  re = /(?:^|[^A-Z0-9/])([A-Z]{2}[0-9][A-Z0-9][0-9]{6})(?![A-Z0-9])/g;
-  while ((m = re.exec(T))) if (!/^N[SK]/.test(m[1])) add('sn', m[1]);
+  re = /(?:^|[^A-Z0-9/])([A-Z][A-Z0-9][0-9][A-Z][0-9]{6})(?![A-Z0-9])/g;
+  while ((m = re.exec(T))) if (!/^(N[SK]|LL)/.test(m[1])) add('sn', m[1]);
 }
 function best(o){ if (!o) return ''; var k = Object.keys(o).sort(function(a,b){ return o[b]-o[a] || b.length-a.length; }); return k[0] || ''; }
 
@@ -94,18 +94,29 @@ function best(o){ if (!o) return ''; var k = Object.keys(o).sort(function(a,b){ 
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  var last = { pn: null, sn: null };   /* 這個工具上一次填進去的值，用來清掉舊資料 */
+  function apply(inp, key, v, cleared, name){
+    if (!inp) return;
+    if (v){ setVal(inp, v); last[key] = v; }
+    else if (last[key] !== null && inp.value === last[key]){ setVal(inp, ''); last[key] = null; cleared.push(name); }
+  }
   function fill(o){
     var pn = o['1P'] ? o['1P'].v : '', sn = o['S'] ? o['S'].v : '';
+    var fp = field(PN_RE), fs = field(SN_RE), cleared = [], miss = [], ocr = [], g = o.guess || {};
     na.style.display = 'none';
-    if (!pn && !sn){ say('讀不到條碼，也認不出文字，表單欄位沒有更動。靠近一點、避開反光再拍一次。', '#b3261e'); return; }
-    var fp = field(PN_RE), fs = field(SN_RE), miss = [], ocr = [];
-    if (pn){ if (fp) setVal(fp, pn); else miss.push('料號欄'); if (o['1P'].r === 0) ocr.push('料號'); }
-    if (sn){ if (fs) setVal(fs, sn); else miss.push('序號欄'); if (o['S'].r === 0) ocr.push('序號'); }
+    apply(fp, 'pn', pn, cleared, '料號'); apply(fs, 'sn', sn, cleared, '序號');
+    if (pn && !fp) miss.push('料號欄'); if (sn && !fs) miss.push('序號欄');
+    if (pn && o['1P'].r === 0) ocr.push('料號'); if (sn && o['S'].r === 0) ocr.push('序號');
+    var extra = '';
+    if (!pn && g.pn) extra += '\n文字辨識猜料號是 ' + g.pn + '，但不確定，沒有填入。';
+    if (!sn && g.sn) extra += '\n文字辨識猜序號是 ' + g.sn + '，但不確定，沒有填入。';
+    if (cleared.length) extra += '\n已清掉上一筆的' + cleared.join('、') + '。';
+    if (!pn && !sn){ say('讀不到條碼，文字也認不準。靠近一點、拍正、避開反光再拍一次。' + extra, '#b3261e'); return; }
     var line = '料號 ' + (pn || '（沒讀到）') + '\n序號 ' + (sn || '（沒讀到）');
-    var warn = ocr.length ? '\n' + ocr.join('、') + '是從印刷文字認的，0/O、1/I 可能認錯，請逐字對照。' : '';
-    if (miss.length) say(line + '\n找不到' + miss.join('、') + '，請手動輸入。' + warn, '#a85d00');
-    else if (pn && sn) say(line + (warn || '\n已填入，請對一下標籤。'), warn ? '#a85d00' : '#17794a');
-    else { say(line + '\n只填了讀到的那一欄。' + warn, '#a85d00'); if (pn && !sn && fs) na.style.display = 'block'; }
+    var warn = ocr.length ? '\n' + ocr.join('、') + '是從印刷文字認的，請逐字對照標籤。' : '';
+    if (miss.length) say(line + '\n找不到' + miss.join('、') + '，請手動輸入。' + warn + extra, '#a85d00');
+    else if (pn && sn) say(line + (warn || '\n已填入，請對一下標籤。') + extra, warn ? '#a85d00' : '#17794a');
+    else { say(line + '\n只填了讀到的那一欄。' + warn + extra, '#a85d00'); if (pn && !sn && fs) na.style.display = 'block'; }
     if (fp && pn) fp.scrollIntoView({ block: 'center' });
   }
 
@@ -126,6 +137,16 @@ function best(o){ if (!o) return ''; var k = Object.keys(o).sort(function(a,b){ 
     g.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
     return { canvas: c, data: g.getImageData(0, 0, c.width, c.height) };
   }
+  /* 縮小一半再銳化：救模糊的一維條碼 */
+  function sharpHalf(img, w, h){
+    var r = region(img, 0, 0, w, h, Math.min(1, 1100 / Math.max(w, h))), d = r.data.data, W2 = r.data.width, H2 = r.data.height, g = new Float32Array(W2 * H2), i, x, y;
+    for (i = 0; i < g.length; i++) g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
+    for (y = 1; y < H2 - 1; y++) for (x = 1; x < W2 - 1; x++){
+      i = y * W2 + x; var v = 5 * g[i] - g[i - 1] - g[i + 1] - g[i - W2] - g[i + W2]; v = v < 0 ? 0 : v > 255 ? 255 : v;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+    }
+    return r.data;
+  }
   function loadOcr(){
     if (W.__pnsnOcr) return Promise.resolve();
     return new Promise(function(res, rej){
@@ -135,9 +156,33 @@ function best(o){ if (!o) return ''; var k = Object.keys(o).sort(function(a,b){ 
       D.head.appendChild(s);
     });
   }
+  function rotated(src, deg){
+    var r = deg * Math.PI / 180, sn = Math.abs(Math.sin(r)), cs = Math.abs(Math.cos(r));
+    var c = D.createElement('canvas'); c.width = Math.round(src.width * cs + src.height * sn); c.height = Math.round(src.width * sn + src.height * cs);
+    var g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(r); g.drawImage(src, -src.width / 2, -src.height / 2);
+    return c;
+  }
+  async function pass(Z, src, o, opt){
+    var w = src.width, h = src.height;
+    if (!opt.tilesOnly){
+      (await Z.readBarcodes(region(src, 0, 0, w, h, 1).data, ZOPTS)).forEach(function(r){ parse(r.text, o); });
+      if (done(o)) return;
+    }
+    var T = Math.round(Math.min(w, h) / opt.div), st = Math.round(T / 2), up = Math.min(4, Math.max(1, opt.target / T)), xs = [], ys = [], a;
+    for (a = 0; a < w - st; a += st) xs.push(Math.min(a, w - T));
+    for (a = 0; a < h - st; a += st) ys.push(Math.min(a, h - T));
+    var n = 0, tot = xs.length * ys.length;
+    for (var j = 0; j < ys.length; j++) for (var i = 0; i < xs.length; i++){
+      if (++n % 3 === 0){ say('仔細找條碼中… ' + Math.round((opt.step + n / tot) / opt.steps * 100) + '%'); await tick(); }
+      (await Z.readBarcodes(region(src, xs[i], ys[j], T, T, up).data, ZOPTS)).forEach(function(r){ parse(r.text, o); });
+      if (done(o)) return;
+    }
+  }
   async function run(file){
     say('讀取中…'); await tick();
     try {
+      var t0 = Date.now(), T = function(n){ if (W.__pnsnDebug) console.info('pnsn ' + n + ' ' + (Date.now() - t0) + 'ms ' + JSON.stringify(o)); };
       var img = await createImageBitmap(file, { imageOrientation: 'from-image' }), w = img.width, h = img.height, o = {};
       if ('BarcodeDetector' in W){
         try { (await new W.BarcodeDetector().detect(img)).forEach(function(b){ parse(b.rawValue, o); }); } catch (e) {}
@@ -147,29 +192,51 @@ function best(o){ if (!o) return ''; var k = Object.keys(o).sort(function(a,b){ 
         try {
           var Z = zxing(); full = region(img, 0, 0, w, h, s0);
           (await Z.readBarcodes(full.data, ZOPTS)).forEach(function(r){ parse(r.text, o); });
-          if (!done(o)){
-            var T = Math.round(Math.min(w, h) / 2.5), st = Math.round(T / 2), up = Math.min(4, Math.max(1, 1300 / T)), xs = [], ys = [], a;
-            for (a = 0; a < w - st; a += st) xs.push(Math.min(a, w - T));
-            for (a = 0; a < h - st; a += st) ys.push(Math.min(a, h - T));
-            var n = 0, tot = xs.length * ys.length;
-            outer: for (var j = 0; j < ys.length; j++) for (var i = 0; i < xs.length; i++){
-              if (++n % 3 === 0){ say('仔細找條碼中… ' + Math.round(n / tot * 100) + '%'); await tick(); }
-              (await Z.readBarcodes(region(img, xs[i], ys[j], T, T, up).data, ZOPTS)).forEach(function(r){ parse(r.text, o); });
-              if (done(o)) break outer;
-            }
-          }
+          if (!done(o)) (await Z.readBarcodes(sharpHalf(img, w, h), ZOPTS)).forEach(function(r){ parse(r.text, o); });
+          T('full');
+          /* 原圖切塊 → 原圖切更小塊（手機原圖才需要） */
+          var fine = Math.min(w, h) >= 2200, steps = 1 + (fine ? 1 : 0), step = 0;
+          if (!done(o)) await pass(Z, img, o, { tilesOnly: true, div: 2.5, target: 1300, step: step, steps: steps });
+          step++;
+          if (fine){ if (!done(o)) await pass(Z, img, o, { tilesOnly: true, div: 5, target: 1300, step: step, steps: steps }); step++; }
         } catch (e) { if (W.console) console.warn('zxing', e); }
       }
+      T('tiles');
       if (!done(o)){
         try {
           say('條碼讀不完整，改讀印刷文字…（第一次要下載元件，請稍候）'); await tick();
           await loadOcr();
           full = full || region(img, 0, 0, w, h, s0);
-          var found = {}; parseText(await W.__pnsnOcr(full.canvas), found);
-          if (!o['1P'] && best(found.pn)) o['1P'] = { v: best(found.pn), r: 0 };
-          if (!o['S'] && best(found.sn)) o['S'] = { v: best(found.sn), r: 0 };
+          /* 文字辨識會認錯字：用不同大小認最多三次，同一個值出現兩次才填入 */
+          var votes = { pn: {}, sn: {} }, scales = [s0, s0 * 0.85, s0 < 1 ? Math.min(1, s0 * 1.3) : 1.4];
+          var top = function(k){ var v = votes[k], ks = Object.keys(v).sort(function(a, b){ return v[b] - v[a]; }); return ks[0] ? { v: ks[0], n: v[ks[0]] } : null; };
+          var settled = function(){ return (o['1P'] || (top('pn') && top('pn').n >= 2)) && (o['S'] || (top('sn') && top('sn').n >= 2)); };
+          for (var si = 0; si < scales.length && !settled(); si++){
+            if (si){ say('再認一次確認… ' + (si + 1) + '/3'); await tick(); }
+            var f = {}; parseText(await W.__pnsnOcr(si ? region(img, 0, 0, w, h, scales[si]).canvas : full.canvas), f);
+            Object.keys(f.pn || {}).forEach(function(v){ votes.pn[v] = (votes.pn[v] || 0) + 1; });
+            Object.keys(f.sn || {}).forEach(function(v){ votes.sn[v] = (votes.sn[v] || 0) + 1; });
+            if (si === 0 && !top('pn') && !top('sn')) break;
+          }
+          o.guess = {};
+          [['pn', '1P'], ['sn', 'S']].forEach(function(k){
+            var t = top(k[0]); if (o[k[1]] || !t) return;
+            if (t.n >= 2) o[k[1]] = { v: t.v, r: 0 }; else o.guess[k[0]] = t.v;
+          });
         } catch (e) { if (W.console) console.warn('ocr', e); }
       }
+      T('ocr');
+      if (!done(o) && zx){
+        /* 最後一招：把照片轉幾個角度再讀（斜拍的標籤轉正才認得出來）。條碼讀到的值會蓋過文字辨識的 */
+        try {
+          full = full || region(img, 0, 0, w, h, s0);
+          var angles = [30, -30], bar = function(){ return o['1P'] && o['1P'].r && o['S'] && o['S'].r; };
+          for (var ai = 0; ai < angles.length && !bar(); ai++){
+            await pass(zx, rotated(full.canvas, angles[ai]), o, { div: 2.5, target: 2200, step: ai, steps: angles.length });
+          }
+        } catch (e) { if (W.console) console.warn('rotate', e); }
+      }
+      T('end');
       fill(o);
     } catch (e){ say('讀取失敗：' + (e && e.message ? e.message : e), '#b3261e'); }
   }
